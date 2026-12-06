@@ -3,9 +3,6 @@ const path = require('path')
 
 module.exports = defineConfig({
   transpileDependencies: true,
-  // 生产构建不打 sourcemap：dist/js 里两张 .map 加起来近 2MB，会原样进 app.asar，
-  // 每次热更新都要多传一份；而且会把源码结构一起发出去，没必要。
-  productionSourceMap: false,
   configureWebpack: {
     resolve: {
       alias: {
@@ -37,7 +34,13 @@ module.exports = defineConfig({
         asarUnpack: [
           'preload.js',
           'node_modules/screenshot-desktop/**',
-          'node_modules/node-screenshots/**'
+          'node_modules/node-screenshots/**',
+          // 原生二进制兜底：electron-builder 22 的自动解包检测只认
+          // .dll/.exe/.so 和无扩展名二进制，不认 .node。uiohook-napi、
+          // node-screenshots-win32-x64-msvc 这类原生包若留在 asar 内，
+          // Electron 无法直接从 asar 加载 .node（重定向到 app.asar.unpacked
+          // 找不到就抛 ENOENT，启动即弹主进程错误框）。
+          '**/*.node'
         ],
         extraResources: [
           {
@@ -55,8 +58,8 @@ module.exports = defineConfig({
           // 内置录制引擎：ffmpeg 必须作为「真实文件」放在 resources 下，
           // 不能打进 asar（子进程要从文件系统启动它）。
           // 体积约 160MB，用户装完即用，不需要另外下载。
-          // 注意：它确实落在 resources 里，但 scripts/release.js 会把它排除在
-          // 热更新包之外（见 PATCH_STATIC），否则每个补丁包都要白扛 170MB。
+          // 注意：热更新只替换 app.asar，这个目录动不到 ——
+          // 所以升级版本号不受它影响，也不会让补丁包变大。
           {
             from: "vendor/ffmpeg/ffmpeg.exe",
             to: "./ffmpeg/ffmpeg.exe"
