@@ -1,6 +1,6 @@
 {
   "name": "gamepad-screenshot",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "author": "AmagiSakuya",
   "description": "A Simple Gamepad ScreenShot Tool",
   "private": true,
@@ -9,7 +9,8 @@
     "build": "vue-cli-service build",
     "lint": "vue-cli-service lint",
     "electron:build": "vue-cli-service electron:build",
-    "electron:serve": "vue-cli-service electron:serve",
+    "electron:serve": "node scripts/fix-electron-il.js && vue-cli-service electron:serve",
+    "fix:electron-il": "node scripts/fix-electron-il.js",
     "release": "node scripts/release.js",
     "devtools:fetch": "node scripts/fetch-devtools.js",
     "gp:nav": "node scripts/gp-nav-check.js",

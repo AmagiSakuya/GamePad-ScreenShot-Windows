@@ -1,7 +1,16 @@
 'use strict'
 
 import { app, protocol, BrowserWindow, ipcMain, dialog, Menu, Tray, shell, clipboard, nativeImage, session, screen } from 'electron'
+// 便携数据目录：必须赶在 electron-log 之前，理由见 userDataDir.js 的头注释
+const { applyPortableUserData } = require('@/lib/userDataDir')
+const portableUserData = applyPortableUserData()
 const log = require('electron-log');
+if (portableUserData.applied) {
+  log.info(`[USERDATA] portable userData in use: ${portableUserData.target}`)
+} else {
+  // 回退本身不是故障，但用户想要的「不占 C 盘」没达成，值得在 error 级留痕
+  log.error(`[USERDATA] portable userData unavailable (${portableUserData.reason}), using default: ${portableUserData.target}`)
+}
 const { uIOhook, UiohookKey } = require('uiohook-napi')
 import { createProtocol } from 'vue-cli-plugin-electron-builder/lib'
 // Vue DevTools 改为「只读本地扩展目录」，不再联网下载（国内网络下载 clients2.google.com 会超时刷屏）
