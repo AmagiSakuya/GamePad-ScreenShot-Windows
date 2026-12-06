@@ -64,6 +64,20 @@ const ASSET_MIRRORS = [
 const SKIP_DIRS = new Set(['.update-staging'])
 const SKIP_RE = /(\.old$|\.part$|^\.write-test-|\.log$)/i
 
+/**
+ * exe 同级的便携运行期目录：userData（.appdata）与用户设置（config）。
+ *
+ * 完整包是把整个 win-unpacked 无过滤压进 zip 的，而本项目没配 electronDist，
+ * electron-builder 只在配了它的时候才会 emptyDir 输出目录
+ * （app-builder-lib/out/electron/ElectronFramework.js 的 unpack()），
+ * 所以「有人在打包产物目录里直接跑过 exe」留下的东西会一路活到下一次发布。
+ * 这两个目录里装的是 Chromium 缓存、Cookies 和用户设置：既让发布包白白胖十几 MB，
+ * 也不该跟着公开 Release 发出去。
+ *
+ * 热更新不受影响：补丁包只取 resources/，这两个目录是它的兄弟目录，本来就不在包里。
+ */
+const RUNTIME_DIRS = ['.appdata', 'config']
+
 // ---------------------------------------------------------------- 参数
 
 function parseArgs(argv) {
@@ -215,6 +229,48 @@ function cleanResources() {
   }
   walk(RESOURCES_DIR, 0)
   if (removed) log(`  已清理 ${removed} 个运行期残留文件`)
+}
+
+/** 统计目录体积，只为打印一行「清掉了多少」；统计不出来就算了，不影响清理 */
+function measureDir(dirPath) {
+  let files = 0
+  let bytes = 0
+  const walk = (dir) => {
+    let entries = []
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      return
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else {
+        files++
+        try { bytes += fs.statSync(full).size } catch (error) { /* 刚被删掉，忽略 */ }
+      }
+    }
+  }
+  walk(dirPath)
+  return { files, bytes }
+}
+
+/** 删掉 win-unpacked 里的便携运行期目录，别让缓存和用户设置混进发布包 */
+function cleanRuntimeDirs() {
+  for (const name of RUNTIME_DIRS) {
+    const full = path.join(UNPACKED_DIR, name)
+    if (!fs.existsSync(full)) continue
+
+    const { files, bytes } = measureDir(full)
+    try {
+      rmrf(full)
+      log(`  已清理 ${name}（${files} 个文件，${formatBytes(bytes)}）—— 不会打进发布包`)
+    } catch (error) {
+      // 应用还开着时目录会被锁住。不中止发布：顶多这次的包里多带一份缓存，
+      // 但得让人知道去关掉应用重打。
+      log(`  ⚠ ${name} 清理失败（${error.message}）：请先完全退出正在运行的应用，再重新打包`)
+    }
+  }
 }
 
 // ---------------------------------------------------------------- 构建
@@ -377,9 +433,12 @@ async function main() {
     fail(`找不到 app.asar: ${asarPath}`)
   }
 
-  // 3. 统计 resources 内容（补丁包就是它的完整快照）
-  step('统计补丁内容')
+  // 3. 清运行期残留（补丁包只取 resources，完整包取整个 win-unpacked，两边都得清），
+  //    再统计 resources 内容（补丁包就是它的完整快照）
+  step('清理运行期残留')
   cleanResources()
+  cleanRuntimeDirs()
+  step('统计补丁内容')
   const collected = walkFiles(RESOURCES_DIR)
   let patchRawSize = 0
   for (const item of collected) {
