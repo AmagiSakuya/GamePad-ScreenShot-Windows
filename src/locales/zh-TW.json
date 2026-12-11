@@ -16,6 +16,7 @@
     "screenToCapture": "截圖螢幕",
     "screenToCaptureOption": "螢幕 {number}",
     "windowToCapture": "截圖視窗",
+    "captureWindowAuto": "自動（聚焦視窗）",
     "refresh": "重新整理",
     "captureWindowNotFound": "目標視窗已關閉或無法使用",
     "savingMode": "儲存形式",
@@ -49,6 +50,7 @@
     "alertMsg": {
         "emptyPath": "截圖路徑不可為空",
         "noKeyCombo": "尚未新增快捷鍵",
+        "noTrigger": "未設定觸發方式：請新增組合按鍵或設定鍵盤觸發按鍵",
         "captureWindowEmpty": "沒有可用的截圖視窗",
         "detectionInProgress": "正在辨識按鍵中",
         "openGamepadFail": "開啟控制器失敗",
@@ -186,6 +188,7 @@
         "noGamepad": "未連接手把",
         "notSet": "未設定",
         "lockedHint": "監聽中 · 設定已鎖定",
+        "keyboardOnlyMode": "當前為僅鍵盤觸發模式",
         "testSound": "試聽",
         "notifyHintDesc": "通知樣式請在「系統設定」中調整",
         "settingsHint": "修改立即生效",

@@ -35,7 +35,7 @@ const { snapUiScale, migrateLegacyUiScale, UI_SCALE_DEFAULT, UI_SCALE_MIN, UI_SC
 // 窗口来源枚举：不要求窗口带标题栏，否则无边框全屏的游戏会被过滤掉
 const { enumerateCaptureWindows, listCaptureMonitors, findCaptureMonitor } = require('@/lib/captureWindows')
 // 截图编码：JPEG 走 Chromium 的 libjpeg-turbo，比 node-screenshots 自带编码器快约 5 倍
-const { encodeCapturedImage } = require('@/lib/captureEncode')
+const { encodeCapturedImage, DEFAULT_JPEG_QUALITY } = require('@/lib/captureEncode')
 const configStore = require('@/lib/configLoader')
 // 手柄按键映射（手柄 → 键盘）：引擎读 SDL 设备状态，键盘通过常驻 PowerShell 调用 keybd_event 发送
 const { createKeySender } = require('@/lib/keySender')
@@ -45,6 +45,22 @@ const { createUpdater } = require('@/lib/updater')
 
 //Path Define
 const preloadPath = app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked/preload.js') : path.join(__dirname, '../src/preload.js')
+
+/**
+ * 便携临时目录：appdata 便携化的动机是「不往 C 盘写」（见 userDataDir.js），
+ * 但 app.getPath('temp') 是系统 %TEMP%，仍在 C 盘——烧录、回放缩略图这类
+ * 临时文件要落在 userData 下才算真正便携。
+ * 建目录失败就退回系统 temp：临时文件不该因为路径问题拖垮功能。
+ */
+function portableTempDir() {
+  const dir = path.join(app.getPath('userData'), 'temp')
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+  } catch (error) {
+    return app.getPath('temp')
+  }
+  return dir
+}
 
 // Scheme must be registered before the app is ready
 protocol.registerSchemesAsPrivileged([
@@ -581,7 +597,7 @@ function buildDebugInfoLines(stages) {
 async function burnCaptureDebugInfo(buffer, format, stages, { windowCapture }) {
   const burned = await burnDebugInfo(buffer, format, buildDebugInfoLines(stages), {
     ffmpegPath: getBurnFfmpegPath(),
-    tempDir: app.getPath('temp'),
+    tempDir: portableTempDir(),
     log
   });
   if (!burned) {
@@ -652,6 +668,45 @@ function getScreenshotWindowId(item) {
   return typeof item.id === 'function' ? item.id() : item.id;
 }
 
+/**
+ * 按 HWND 匹配本进程的 BrowserWindow。
+ *
+ * 为什么需要它：node-screenshots 0.2.0 依赖的 xcap 0.0.9 在枚举时把「属于调用进程」
+ * 的窗口整体排除（源码里 GetWindowThreadProcessId == GetCurrentProcessId 直接 return
+ * false，本意是防 GetWindowText 同进程死锁）——应用自己的窗口永远进不了 Window.all()，
+ * WGC 也就拿不到实例。聚焦窗口恰好是应用自己时，只能改走 webContents.capturePage()。
+ */
+function findOwnCaptureWindow(hwndStr) {
+  if (!hwndStr) return null;
+  for (const bw of BrowserWindow.getAllWindows()) {
+    if (bw.isDestroyed() || !bw.webContents) continue;
+    try {
+      const handle = bw.getNativeWindowHandle();
+      if (handle && handle.length >= 4 && String(handle.readUInt32LE(0)) === hwndStr) {
+        return bw;
+      }
+    } catch (error) {
+      log.warn('Read window native handle failed:', error);
+    }
+  }
+  return null;
+}
+
+/**
+ * 截应用自己的窗口：capturePage 输出的是物理像素（150% 缩放下 800×600 DIP → 1200×900，
+ * 与 WGC 窗口截图同口径），主窗口无边框（自绘标题栏），视口就是整个窗口。
+ * 结果直接进 buffer，绕开 xcap Image 路径——黑帧检测也不适用（深色主题是应用 UI，
+ * 不是 DRM 黑帧，不该被拒收）。
+ */
+async function captureOwnWindowImage(targetWindow, format) {
+  if (!targetWindow || targetWindow.isDestroyed()
+    || !targetWindow.webContents || targetWindow.webContents.isDestroyed()) {
+    throw new Error($t('captureWindowNotFound'));
+  }
+  const image = await targetWindow.webContents.capturePage();
+  return format === 'png' ? image.toPNG() : image.toJPEG(DEFAULT_JPEG_QUALITY);
+}
+
 function getScreenshotImageDimension(image, key) {
   return typeof image[key] === 'function' ? image[key]() : image[key];
 }
@@ -711,7 +766,21 @@ async function captureScreenBufferByDesktop(screenSourceId, format) {
 }
 
 async function resolveCaptureWindow(config) {
-  const windowId = String(config.windowSourceId);
+  let windowId = String(config.windowSourceId);
+  // 「自动」：截当前聚焦的窗口。active-win 返回的 id 就是 GetForegroundWindow 的 HWND，
+  // 与 node-screenshots 的窗口 id 同一口径
+  if (windowId === 'auto') {
+    const active = await activeWin();
+    if (!active || !active.id) {
+      throw new Error($t('captureWindowNotFound'));
+    }
+    windowId = String(active.id);
+  }
+  // 聚焦（或指定）的窗口是本进程窗口时，xcap 枚举里永远没有它，标记后走 capturePage
+  const ownWindow = findOwnCaptureWindow(windowId);
+  if (ownWindow) {
+    return { id: Number(windowId), ownWindow: true, target: ownWindow };
+  }
   let selectedWindow = captureWindowCache.find((item) => String(item.id) === windowId);
   if (!selectedWindow) {
     // 缓存过期（比如截完图窗口才切换）就现场重枚举一次，口径和下拉框保持一致
@@ -723,6 +792,12 @@ async function resolveCaptureWindow(config) {
     selectedWindow = captureWindowCache.find((item) => String(item.id) === windowId);
   }
   if (!selectedWindow) {
+    // 聚焦窗口可能不在下拉列表里（最小化、无标题等被过滤掉），
+    // 但 WGC 照样能抓 —— 直接拿 HWND 交给 captureWindowImage 再试一次
+    if (String(config.windowSourceId) === 'auto' && ScreenshotWindow.all().some(
+      (item) => String(getScreenshotWindowId(item)) === windowId)) {
+      return { id: Number(windowId) };
+    }
     throw new Error($t('captureWindowNotFound'));
   }
   return selectedWindow;
@@ -756,7 +831,12 @@ ipcMain.handle('screen-shot', async (_, config) => {
   if (isWindowCapture) {
     try {
       const selectedWindow = await resolveCaptureWindow(config);
-      image = await captureWindowImage(selectedWindow.id);
+      if (selectedWindow.ownWindow) {
+        log.info('[CAPTURE] Target window belongs to this app, capturing via capturePage');
+        buffer = await captureOwnWindowImage(selectedWindow.target, format);
+      } else {
+        image = await captureWindowImage(selectedWindow.id);
+      }
     } catch (error) {
       log.warn('Game window capture rejected:', error);
       return null;
@@ -1211,7 +1291,7 @@ ipcMain.handle('recorder:replay-state', () => recorderEngine.getReplayState())
 async function makeReplayThumbnail(videoPath) {
   try {
     const exe = recorderEngine.ffmpegPath()
-    const target = path.join(app.getPath('temp'), `replay-thumb-${Date.now()}.jpg`)
+    const target = path.join(portableTempDir(), `replay-thumb-${Date.now()}.jpg`)
     const result = await runFfmpeg(exe, [
       '-hide_banner', '-loglevel', 'error',
       '-i', videoPath,

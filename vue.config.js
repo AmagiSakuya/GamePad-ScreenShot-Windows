@@ -58,8 +58,9 @@ module.exports = defineConfig({
           // 内置录制引擎：ffmpeg 必须作为「真实文件」放在 resources 下，
           // 不能打进 asar（子进程要从文件系统启动它）。
           // 体积约 160MB，用户装完即用，不需要另外下载。
-          // 注意：热更新只替换 app.asar，这个目录动不到 ——
-          // 所以升级版本号不受它影响，也不会让补丁包变大。
+          // 热更新包默认排除 ffmpeg/（scripts/release.js 的 PATCH_EXCLUDE_TOP）：
+          // 它随完整包发布，客户端已有同一份，补丁包不该重复下发；
+          // 某次真改了 ffmpeg.exe 本身时用 `--with-ffmpeg` 塞回补丁包。
           {
             from: "vendor/ffmpeg/ffmpeg.exe",
             to: "./ffmpeg/ffmpeg.exe"

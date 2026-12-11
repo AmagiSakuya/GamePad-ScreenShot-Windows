@@ -16,6 +16,7 @@
     "screenToCapture": "Pantalla a capturar",
     "screenToCaptureOption": "Pantalla {number}",
     "windowToCapture": "Ventana a capturar",
+    "captureWindowAuto": "Automático (ventana activa)",
     "refresh": "Actualizar",
     "captureWindowNotFound": "La ventana de destino se cerró o no está disponible",
     "savingMode": "Forma de guardado",
@@ -49,6 +50,7 @@
     "alertMsg": {
         "emptyPath": "La ruta de capturas no puede estar vacía",
         "noKeyCombo": "No se ha añadido ningún atajo",
+        "noTrigger": "Ningún disparador configurado: añade una combinación de teclas o define una tecla de disparo",
         "captureWindowEmpty": "No hay ninguna ventana capturable disponible",
         "detectionInProgress": "Detectando teclas",
         "openGamepadFail": "No se pudo abrir el mando",
@@ -186,6 +188,7 @@
         "noGamepad": "Ningún mando conectado",
         "notSet": "Sin definir",
         "lockedHint": "Escuchando · ajustes bloqueados",
+        "keyboardOnlyMode": "Modo de disparador solo con teclado",
         "testSound": "Escuchar",
         "notifyHintDesc": "El estilo de notificación se ajusta en los ajustes del sistema",
         "settingsHint": "Los cambios se aplican al instante",

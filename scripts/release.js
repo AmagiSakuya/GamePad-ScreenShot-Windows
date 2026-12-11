@@ -7,6 +7,7 @@
  *   node scripts/release.js 2.1.0
  *   node scripts/release.js 2.1.0 --notes "修复手柄断连" --nozip
  *   node scripts/release.js 2.1.0 --patch-from 2.1.0     # 本次改了 exe/dll，老版本必须走完整包
+ *   node scripts/release.js 2.1.0 --with-ffmpeg          # 本次确实改了 ffmpeg.exe，补丁包也要带它
  *   node scripts/release.js 2.1.0 --no-build             # 复用已有 dist_electron（调试脚本用）
  *
  * 产物（一共 3 个文件，全部传到同一个 GitHub Release）：
@@ -23,6 +24,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const os = require('os')
 const crypto = require('crypto')
 const { spawn, execFileSync } = require('child_process')
 
@@ -65,6 +67,21 @@ const SKIP_DIRS = new Set(['.update-staging'])
 const SKIP_RE = /(\.old$|\.part$|^\.write-test-|\.log$)/i
 
 /**
+ * 热更新包默认不带的顶层目录（相对 resources 根）。
+ *
+ * ffmpeg.exe（约 160MB）是录像引擎，v2.2.0 起随完整包安装，每个客户端手里
+ * 都有同一份；它若进了补丁包，等于让所有用户每次热更新都白白重下一次、
+ * 覆盖写一遍相同内容。所以补丁包按「文件清单」打包时把它们滤掉。
+ *
+ * 逃生开关：某次确实改了 ffmpeg.exe 本身，用 `--with-ffmpeg` 把它塞回补丁包。
+ */
+const PATCH_EXCLUDE_TOP = new Set(['ffmpeg'])
+
+function isExcludedFromPatch(relative) {
+  return PATCH_EXCLUDE_TOP.has(relative.split('/')[0])
+}
+
+/**
  * exe 同级的便携运行期目录：userData（.appdata）与用户设置（config）。
  *
  * 完整包是把整个 win-unpacked 无过滤压进 zip 的，而本项目没配 electronDist，
@@ -105,6 +122,7 @@ const targetVersion = args.positional[0] ? String(args.positional[0]).replace(/^
 const noZip = !!args.nozip
 const noBuild = !!args['no-build']
 const noPatch = !!args['no-patch']
+const withFfmpeg = !!args['with-ffmpeg']
 const channel = String(args.channel || 'stable')
 const mandatory = !!args.mandatory
 const patchFrom = String(args['patch-from'] || ZIP_PATCH_SINCE)
@@ -359,6 +377,54 @@ function zipDirectory(srcDir, zipPath) {
   return 'Compress-Archive'
 }
 
+/**
+ * 按「文件清单」打包（路径相对 srcDir），用于热更新包：
+ * 清单里滤掉了随完整包发布的大文件（见 PATCH_EXCLUDE_TOP），
+ * 不能再用 `-C srcDir .` 整目录压。
+ *
+ * bsdtar 直接接受文件参数；兜底的 Compress-Archive 对散装文件列表的
+ * 目录结构保持不可靠，所以先按清单镜像到临时目录，再整目录压缩。
+ */
+function zipFileList(srcDir, zipPath, relativePaths) {
+  if (!relativePaths.length) throw new Error('要打包的文件清单为空')
+  rmrf(zipPath)
+
+  for (const tool of zipToolCandidates()) {
+    try {
+      execFileSync(tool, ['-a', '-c', '-f', zipPath, '-C', srcDir, ...relativePaths], { stdio: 'ignore' })
+      if (fs.existsSync(zipPath) && fs.statSync(zipPath).size > 0 && isZipFile(zipPath)) {
+        return path.basename(tool)
+      }
+      rmrf(zipPath)
+    } catch (error) {
+      rmrf(zipPath)
+    }
+  }
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-patch-'))
+  try {
+    for (const relative of relativePaths) {
+      const source = path.join(srcDir, ...relative.split('/'))
+      const target = path.join(workDir, ...relative.split('/'))
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.copyFileSync(source, target)
+    }
+    const escapedWork = workDir.replace(/'/g, "''")
+    const escapedZip = zipPath.replace(/'/g, "''")
+    execFileSync('powershell', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `Compress-Archive -Path '${escapedWork}\\*' -DestinationPath '${escapedZip}' -CompressionLevel Optimal -Force`
+    ], { stdio: 'inherit' })
+  } finally {
+    rmrf(workDir)
+  }
+
+  if (!isZipFile(zipPath)) throw new Error('压缩失败：产物不是有效的 zip')
+  return 'Compress-Archive'
+}
+
 // ---------------------------------------------------------------- 说明文本
 
 function gitNotes(limit = 10) {
@@ -434,19 +500,34 @@ async function main() {
   }
 
   // 3. 清运行期残留（补丁包只取 resources，完整包取整个 win-unpacked，两边都得清），
-  //    再统计 resources 内容（补丁包就是它的完整快照）
+  //    再统计 resources 内容；补丁包 = 清单减去随完整包发布的大文件（ffmpeg/）
   step('清理运行期残留')
   cleanResources()
   cleanRuntimeDirs()
   step('统计补丁内容')
   const collected = walkFiles(RESOURCES_DIR)
+  const patchItems = withFfmpeg
+    ? collected
+    : collected.filter((item) => !isExcludedFromPatch(item.relative))
+  const patchRelSet = new Set(patchItems.map((item) => item.relative))
   let patchRawSize = 0
-  for (const item of collected) {
+  for (const item of patchItems) {
     try {
       patchRawSize += fs.statSync(item.full).size
     } catch (error) { /* 文件刚被删掉，忽略 */ }
   }
-  log(`  ${collected.length} 个文件，原始体积 ${formatBytes(patchRawSize)}`)
+  log(`  补丁包 ${patchItems.length} 个文件，原始体积 ${formatBytes(patchRawSize)}`)
+  const excluded = collected.filter((item) => !patchRelSet.has(item.relative))
+  if (excluded.length) {
+    let excludedSize = 0
+    for (const item of excluded) {
+      try {
+        excludedSize += fs.statSync(item.full).size
+      } catch (error) { /* 忽略 */ }
+    }
+    const tops = [...new Set(excluded.map((item) => item.relative.split('/')[0]))]
+    log(`  已排除随完整包发布的 ${tops.map((top) => `${top}/`).join('、')}（${excluded.length} 个文件，${formatBytes(excludedSize)}）—— 客户端已有同一份，不重复下发`)
+  }
 
   // 4. 建输出目录
   const outDir = path.join(OUT_ROOT, `v${version}`)
@@ -461,7 +542,7 @@ async function main() {
     const patchName = `update-${version}.zip`
     const patchPath = path.join(assetsDir, patchName)
     try {
-      const tool = zipDirectory(RESOURCES_DIR, patchPath)
+      const tool = zipFileList(RESOURCES_DIR, patchPath, patchItems.map((item) => item.relative))
       patchInfo = {
         asset: patchName,
         size: fs.statSync(patchPath).size,

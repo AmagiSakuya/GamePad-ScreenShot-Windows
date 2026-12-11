@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <!-- data-gp-pause：录制组合键期间暂停手柄界面导航，按键全部交给录制逻辑 -->
   <div class="page" :data-gp-pause="detectionIndex != -1 ? '' : null">
     <!-- ===== 页头 ===== -->
@@ -27,7 +27,8 @@
     <PageHero
       :live="listening"
       :tag="listening ? $t('ui.listeningTag') : $t('ui.readyTag')"
-      :title="listening ? $t('listening') : $t('ui.ready')">
+      :title="listening ? $t('listening') : $t('ui.ready')"
+      :sub="isKeyboardOnlyListening() ? $t('ui.keyboardOnlyMode') : ''">
       <template #body>
         <div class="hero-combo">
           <template v-for="(key, index) in config.comboKeys" :key="index">
@@ -100,6 +101,8 @@
             <span class="ui-label"><AppIcon name="appWindow" :size="13" />{{ $t('windowToCapture') }}</span>
             <div class="ui-ctl" style="flex:1;justify-content:flex-end">
               <select class="ui-select" v-model="config.windowSourceId" @focus="loadCaptureWindows" style="min-width:150px;max-width:100%">
+                <!-- 固定第一项：截图时实时解析当前聚焦的窗口，不用每次手动选 -->
+                <option value="auto">{{ $t('captureWindowAuto') }}</option>
                 <option v-for="source in captureWindows" :key="source.id" :value="source.id">
                   {{ windowSourceLabel(source) }}
                 </option>
@@ -389,6 +392,8 @@ export default {
       captureTargetTypeEnum: CaptureTargetTypeEnum,
       screenSources: [],
       captureWindows: [],
+      // 「自动」窗口模式下最近一次解析到的聚焦窗口 HWND（active-win 的 id 就是 HWND）
+      autoWindowHwnd: 0,
       listening: false,
       loadedGamePads: [],
       currentGamePad: {},
@@ -470,6 +475,7 @@ export default {
     },
     targetSummary() {
       if (this.config.captureTargetType === CaptureTargetTypeEnum.Window) {
+        if (String(this.config.windowSourceId) === 'auto') return this.$t('captureWindowAuto')
         const win = this.captureWindows.find(w => String(w.id) === String(this.config.windowSourceId))
         return win ? this.windowSourceLabel(win) : this.$t('captureTargetWindow')
       }
@@ -486,7 +492,11 @@ export default {
     recordingTarget() {
       const isWindow = this.config.captureTargetType === CaptureTargetTypeEnum.Window
       if (isWindow) {
-        const hwnd = Number(this.config.windowSourceId)
+        // 「自动」模式：HWND 由 refreshAutoWindowHwnd 在启动缓冲 / 打开弹窗时解析，
+        // 还没解析到就先按整屏显示（比抛 NaN 友好）
+        const hwnd = String(this.config.windowSourceId) === 'auto'
+          ? Number(this.autoWindowHwnd)
+          : Number(this.config.windowSourceId)
         return hwnd > 0 ? { type: 'window', hwnd } : { type: 'screen', displayIndex: 0 }
       }
       const index = this.screenSources.findIndex(s => String(s.id) === String(this.config.screenSourceId))
@@ -703,6 +713,8 @@ export default {
     /** 按当前配置启动缓冲，成功时同步状态 */
     async startReplayWithCurrentConfig() {
       const c = this.recordingConfig;
+      // 「自动」窗口模式：缓冲启动这一刻解析一次聚焦窗口，之后录的就是这个窗口
+      await this.refreshAutoWindowHwnd();
       const result = await window.electronAPI.startReplayBuffer({
         // 采集目标来自截图配置（recordingTarget），不在这里重复维护
         targetType: this.recordingTarget.type,
@@ -744,7 +756,9 @@ export default {
       return false;
     },
 
-    openRecordingDialog() {
+    async openRecordingDialog() {
+      // 「自动」窗口模式：弹窗里的来源展示和编码压测都要用具体 HWND，先解析一次
+      await this.refreshAutoWindowHwnd();
       this.showRecordingDialog = true;
     },
 
@@ -845,8 +859,26 @@ export default {
     async loadCaptureWindows() {
       const windows = await window.electronAPI.getCaptureWindows();
       this.captureWindows = windows;
+      // 「自动」是固定选项，不在枚举列表里，不能被重置掉
+      if (String(this.config.windowSourceId) === 'auto') return;
+      if (!this.config.windowSourceId) {
+        // 还没选过窗口时默认「自动」：截当前聚焦的窗口
+        this.config.windowSourceId = 'auto';
+        return;
+      }
       if (windows.length && !windows.some((source) => String(source.id) === String(this.config.windowSourceId))) {
         this.config.windowSourceId = windows[0].id;
+      }
+    },
+    /** 解析当前聚焦窗口的 HWND（active-win 的 id），供「自动」模式的录像使用 */
+    async refreshAutoWindowHwnd() {
+      if (this.config.captureTargetType !== CaptureTargetTypeEnum.Window
+        || String(this.config.windowSourceId) !== 'auto') return;
+      try {
+        const info = await window.electronAPI.getActiveWindowsInfo();
+        this.autoWindowHwnd = info && info.id ? info.id : 0;
+      } catch (error) {
+        this.autoWindowHwnd = 0;
       }
     },
     windowSourceLabel(source) {
@@ -1181,6 +1213,8 @@ export default {
     async onPageShown() {
       await this.loadGamePadList()
       if (!this.listening) return
+      // 纯键盘触发监听不依赖手柄：没手柄也不用停
+      if (!this.resolveCurrentDevice() && this.isKeyboardOnlyListening()) return
       const device = this.resolveCurrentDevice()
       if (!device) {
         this.listening = false;
@@ -1239,8 +1273,12 @@ export default {
         this.showError(this.$t('alertMsg.emptyPath'))
         return;
       }
-      if (m_config.comboKeys.length == 0) {
-        this.showError(this.$t('alertMsg.noKeyCombo'))
+      // 触发方式至少有一种：组合按键，或开了「额外键盘触发」并且识别过按键。
+      // 键盘触发走的是全局 uiohook 钩子，与手柄在不在无关，所以没手柄也能开监听
+      const hasComboKeys = this.config.comboKeys.length > 0;
+      const hasKeyboardTrigger = !!(this.config.keyboardTrigger && this.config.keyboardTriggerKeyCode);
+      if (!hasComboKeys && !hasKeyboardTrigger) {
+        this.showError(this.$t('alertMsg.noTrigger'))
         return;
       }
       if (this.detectionIndex != -1) {
@@ -1276,16 +1314,18 @@ export default {
 
       //尝试启动
       let m_device = this.resolveCurrentDevice()
-      if (!m_device) {
+      if (m_device) {
+        let success = await this.openDevice(m_device)
+        if (!success) {
+          this.showError(this.$t('alertMsg.openGamepadFail'))
+          return;
+        }
+        await this.refreshDeviceCapabilities();
+      } else if (hasComboKeys) {
+        // 没手柄又指望组合键触发：键盘触发没配，这条路走不通
         this.showError(this.$t('ui.noGamepad'))
         return
       }
-      let success = await this.openDevice(m_device)
-      if (!success) {
-        this.showError(this.$t('alertMsg.openGamepadFail'))
-        return;
-      }
-      await this.refreshDeviceCapabilities();
       this.saveCurrentConfig();
       this.listening = true;
 
@@ -1300,7 +1340,16 @@ export default {
         this.windowsNotify(this.$t('alertMsg.listeningStarted'));
       }
     },
+    /** 当前是不是「纯键盘触发」监听：没有组合键、只靠额外键盘触发，手柄插拔不影响它 */
+    isKeyboardOnlyListening() {
+      return !this.config.comboKeys.length && !!(this.config.keyboardTrigger && this.config.keyboardTriggerKeyCode)
+    },
     async onSDL2DeviceChanged() {
+      if (this.listening && this.isKeyboardOnlyListening()) {
+        // 键盘钩子是全局的，手柄插拔与触发链路无关，监听保持不动
+        await this.loadGamePadList();
+        return;
+      }
       if (this.listening) {
         let listenNotifyPolicy = await window.electronAPI.getStore('listenNotifyPolicy', 'all');
         if (listenNotifyPolicy === 'all' || listenNotifyPolicy === 'stop') {
@@ -1321,12 +1370,13 @@ export default {
     // 「自动开始监听」开关打开后，软件启动和设备变化这两条路径都走这里
     async tryStartListen() {
       await this.loadGamePadList();
-      if (this.loadedGamePads.length === 0) return;
       const autoListen = await window.electronAPI.getStore(autoListenResolutionKey, false);
       // 兼容旧存档的字符串取值（never / whenDeviceAvailable / onAppStart），新版只存布尔值
       const enabled = autoListen === true || autoListen === 'true'
         || autoListen === 'whenDeviceAvailable' || autoListen === 'onAppStart';
       if (!enabled) return;
+      // 没手柄时只有配好了键盘触发才允许自动启动（纯键盘触发模式）
+      if (this.loadedGamePads.length === 0 && !this.isKeyboardOnlyListening()) return;
 
       try {
         await this.startListen();
@@ -1354,8 +1404,9 @@ export default {
       this.buttonsValuePreview = await window.electronAPI.getCurrentButtonsValue()
       this.axesValuePreview = await window.electronAPI.getCurrentAxesValue()
 
-      //如果是监听中
-      if (this.listening) {
+      //如果是监听中（纯键盘触发模式没有组合键，跳过这段判定 ——
+      //空组合的 flag 会恒为 true，每次轮询都算「按下」，长按录像会被误触发）
+      if (this.listening && this.config.comboKeys.length) {
         let flag = true;
         for (let i = 0; i < this.config.comboKeys.length; i++) {
           let m_btn_key = this.config.comboKeys[i];

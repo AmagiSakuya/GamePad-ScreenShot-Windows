@@ -16,6 +16,7 @@
     "screenToCapture": "Aufzunehmender Bildschirm",
     "screenToCaptureOption": "Bildschirm {number}",
     "windowToCapture": "Aufzunehmendes Fenster",
+    "captureWindowAuto": "Auto (fokusiertes Fenster)",
     "refresh": "Aktualisieren",
     "captureWindowNotFound": "Das Zielfenster wurde geschlossen oder ist nicht verfügbar",
     "savingMode": "Speicherart",
@@ -49,6 +50,7 @@
     "alertMsg": {
         "emptyPath": "Der Screenshot-Pfad darf nicht leer sein",
         "noKeyCombo": "Keine Tastenkombination hinzugefügt",
+        "noTrigger": "Kein Auslöser konfiguriert: Tastenkombination hinzufügen oder Auslösertaste festlegen",
         "captureWindowEmpty": "Kein aufnehmbares Fenster verfügbar",
         "detectionInProgress": "Tasten werden erkannt",
         "openGamepadFail": "Controller konnte nicht geöffnet werden",
@@ -186,6 +188,7 @@
         "noGamepad": "Kein Controller verbunden",
         "notSet": "Nicht festgelegt",
         "lockedHint": "Aktiv · Einstellungen gesperrt",
+        "keyboardOnlyMode": "Derzeit nur Tastatur-Auslöser-Modus",
         "testSound": "Anhören",
         "notifyHintDesc": "Der Benachrichtigungsstil wird in den Systemeinstellungen angepasst",
         "settingsHint": "Änderungen gelten sofort",

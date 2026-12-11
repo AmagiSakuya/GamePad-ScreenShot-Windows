@@ -16,6 +16,7 @@
     "screenToCapture": "Screen to Capture",
     "screenToCaptureOption": "Screen {number}",
     "windowToCapture": "Window to Capture",
+    "captureWindowAuto": "Auto (Focused Window)",
     "refresh": "Refresh",
     "captureWindowNotFound": "The target window was closed or is unavailable",
     "savingMode": "Saving Mode",
@@ -49,6 +50,7 @@
     "alertMsg": {
         "emptyPath": "Screenshot path cannot be empty",
         "noKeyCombo": "No hotkey added",
+        "noTrigger": "No trigger configured: add a key combo or set a keyboard trigger key",
         "captureWindowEmpty": "No capturable window is available",
         "detectionInProgress": "Detecting key input...",
         "openGamepadFail": "Failed to open controller",
@@ -212,6 +214,7 @@
         "noGamepad": "No controller connected",
         "notSet": "Not set",
         "lockedHint": "Listening · settings locked",
+        "keyboardOnlyMode": "Keyboard-only trigger mode",
         "testSound": "Preview",
         "notifyHintDesc": "Notification style is configured in System Settings",
         "settingsHint": "Changes apply immediately",

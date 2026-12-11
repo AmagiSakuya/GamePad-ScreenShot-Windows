@@ -16,6 +16,7 @@
     "screenToCapture": "キャプチャする画面",
     "screenToCaptureOption": "画面 {number}",
     "windowToCapture": "キャプチャするウィンドウ",
+    "captureWindowAuto": "自動（フォーカス中ウィンドウ）",
     "refresh": "更新",
     "captureWindowNotFound": "対象のウィンドウが閉じられたか使用できません",
     "savingMode": "保存形式",
@@ -49,6 +50,7 @@
     "alertMsg": {
         "emptyPath": "保存先のパスを空にできません",
         "noKeyCombo": "ショートカットが登録されていません",
+        "noTrigger": "トリガーが未設定です：キーの組み合わせを追加するか、キートリガーのキーを設定してください",
         "captureWindowEmpty": "キャプチャできるウィンドウがありません",
         "detectionInProgress": "キーを認識しています",
         "openGamepadFail": "コントローラーを開けませんでした",
@@ -186,6 +188,7 @@
         "noGamepad": "コントローラー未接続",
         "notSet": "未設定",
         "lockedHint": "待機中 · 設定はロックされています",
+        "keyboardOnlyMode": "現在はキーボード専用トリガーモードです",
         "testSound": "試聴",
         "notifyHintDesc": "通知スタイルは「システム設定」で変更できます",
         "settingsHint": "変更はすぐに反映されます",

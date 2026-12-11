@@ -16,6 +16,7 @@
     "screenToCapture": "截图屏幕",
     "screenToCaptureOption": "屏幕 {number}",
     "windowToCapture": "截图窗口",
+    "captureWindowAuto": "自动（聚焦窗口）",
     "refresh": "刷新",
     "captureWindowNotFound": "目标窗口已关闭或不可用",
     "savingMode": "保存形式",
@@ -49,6 +50,7 @@
     "alertMsg": {
         "emptyPath": "截图路径不可以为空",
         "noKeyCombo": "没有添加快捷键",
+        "noTrigger": "未配置触发方式：请添加组合按键或设置键盘触发按键",
         "captureWindowEmpty": "没有可用的截图窗口",
         "detectionInProgress": "正在识别按键中",
         "openGamepadFail": "打开控制器失败",
@@ -186,6 +188,7 @@
         "noGamepad": "未连接手柄",
         "notSet": "未设置",
         "lockedHint": "监听中 · 配置已锁定",
+        "keyboardOnlyMode": "当前为仅键盘触发模式",
         "testSound": "试听",
         "notifyHintDesc": "通知样式在「系统设置」中调整",
         "settingsHint": "修改立即生效",

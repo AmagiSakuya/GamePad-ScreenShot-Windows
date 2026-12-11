@@ -16,6 +16,7 @@
     "screenToCapture": "Écran à capturer",
     "screenToCaptureOption": "Écran {number}",
     "windowToCapture": "Fenêtre à capturer",
+    "captureWindowAuto": "Auto (fenêtre active)",
     "refresh": "Actualiser",
     "captureWindowNotFound": "La fenêtre cible est fermée ou indisponible",
     "savingMode": "Mode d'enregistrement",
@@ -49,6 +50,7 @@
     "alertMsg": {
         "emptyPath": "Le dossier de capture ne peut pas être vide",
         "noKeyCombo": "Aucun raccourci ajouté",
+        "noTrigger": "Aucun déclencheur configuré : ajoutez une combinaison de touches ou définissez une touche de déclenchement",
         "captureWindowEmpty": "Aucune fenêtre capturable disponible",
         "detectionInProgress": "Détection des touches en cours",
         "openGamepadFail": "Impossible d'ouvrir la manette",
@@ -186,6 +188,7 @@
         "noGamepad": "Aucune manette connectée",
         "notSet": "Non défini",
         "lockedHint": "Écoute · réglages verrouillés",
+        "keyboardOnlyMode": "Mode de déclenchement clavier seul",
         "testSound": "Écouter",
         "notifyHintDesc": "Le style de notification se règle dans les réglages système",
         "settingsHint": "Modifications appliquées immédiatement",
